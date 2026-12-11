@@ -13,9 +13,9 @@ landlock-run --probe
 - `--rw <path>`: grant full filesystem access beneath `<path>` (every access the negotiated kernel ABI can govern).
 - Everything not granted is denied — Landlock rulesets are allow-lists.
 - A grant on a non-directory keeps only its file-compatible access bits (this is how a `--rw /dev/null` grant works).
-- `--`: mandatory separator; everything after it is the command argv, exec'd via `execvp` with the launcher's environment unchanged.
+- `--`: mandatory separator. The launcher executes the command argv directly with its environment unchanged. A command containing `/` uses the specified path. A bare command name searches the absolute directory entries in `PATH` in order, skipping empty and relative entries. If `PATH` is unset, the search directories are `/usr/local/bin`, `/bin`, and `/usr/bin`.
 - `--probe`: mutually exclusive with grants and a command.
-- No other flags, no environment-variable inputs.
+- The flags above are the complete launcher configuration.
 
 ## Exit codes
 

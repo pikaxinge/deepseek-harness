@@ -38,6 +38,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -261,6 +262,43 @@ static int restrict_self(const struct cli *cli, int *partial) {
   return 0;
 }
 
+/* Run an explicit path directly. A bare name searches absolute PATH directories
+ * only, so an empty or relative entry cannot select a program from the workdir.
+ * Pass the argument vector and environment through unchanged in both cases. */
+static int exec_command(char *const argv[]) {
+  const char *file = argv[0];
+  if (strchr(file, '/') != NULL) return execve(file, argv, environ);
+  if (*file == '\0') {
+    errno = ENOENT;
+    return -1;
+  }
+
+  if (strnlen(file, NAME_MAX + 1) > NAME_MAX) {
+    errno = ENAMETOOLONG;
+    return -1;
+  }
+
+  const char *path = getenv("PATH");
+  if (path == NULL) path = "/usr/local/bin:/bin:/usr/bin";
+  int search_error = ENOENT;
+  char candidate[PATH_MAX];
+  for (const char *directory = path; ; ) {
+    size_t length = strcspn(directory, ":");
+    if (directory[0] == '/' && length < sizeof candidate) {
+      int written = snprintf(candidate, sizeof candidate, "%.*s/%s", (int)length, directory, file);
+      if (written >= 0 && (size_t)written < sizeof candidate) {
+        execve(candidate, argv, environ);
+        if (errno == EACCES) search_error = EACCES;
+        else if (errno != ENOENT && errno != ENOTDIR) return -1;
+      }
+    }
+    if (directory[length] == '\0') break;
+    directory += length + 1;
+  }
+  errno = search_error;
+  return -1;
+}
+
 int main(int argc, char **argv) {
   struct cli cli = { 0 };
   int code = parse(argc, argv, &cli);
@@ -292,7 +330,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "landlock-run: partial enforcement (older Landlock ABI)\n");
   }
 
-  execvp(cli.command[0], cli.command);
+  exec_command(cli.command);
   /* exec only returns on failure. */
   return fail("exec failed", strerror(errno));
 }

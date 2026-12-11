@@ -2,6 +2,10 @@
 
 Pre-1.0: treat this as a release checklist, not a stability policy.
 
+## 0.1.3
+
+The Landlock launcher searches only absolute `PATH` entries for bare command names. Pass an explicit path such as `./tool` to run a program from the working directory, or put an absolute directory in `PATH`.
+
 ## Versioning
 
 The native workspace root and every platform/entry package share one version. Run the bump helper from the repository root:

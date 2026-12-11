@@ -15,6 +15,14 @@ internal static class CaptureProbe
 {
     private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
     private static readonly string[] Methods = { "screen", "window-dc", "print", "print-full" };
+    private const string RequestVariable = "DSH_CAPTURE_PROBE_REQUEST";
+
+    private sealed class CaptureRequest
+    {
+        public long Window { get; set; }
+        public string Method { get; set; }
+        public string Prefix { get; set; }
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -22,9 +30,15 @@ internal static class CaptureProbe
         try
         {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
-            if (args.Length == 4 && args[0] == "--one")
+            if (args.Length == 1 && args[0] == "--one")
             {
-                Capture(new IntPtr(long.Parse(args[1])), args[2], args[3]);
+                var payload = Environment.GetEnvironmentVariable(RequestVariable);
+                if (payload == null) throw new ArgumentException("Missing child capture request");
+                var request = Json.Deserialize<CaptureRequest>(payload);
+                if (request == null || request.Window == 0 || Array.IndexOf(Methods, request.Method) < 0
+                    || string.IsNullOrEmpty(request.Prefix))
+                    throw new ArgumentException("Invalid child capture request");
+                Capture(new IntPtr(request.Window), request.Method, Path.GetFullPath(request.Prefix));
                 return 0;
             }
             if (args.Length == 3 && args[0] == "--compare")
@@ -121,12 +135,17 @@ internal static class CaptureProbe
         foreach (var method in Methods)
         {
             var prefix = Path.Combine(directory, scenario + "-" + method);
-            var start = new ProcessStartInfo(Application.ExecutablePath,
-                "--one " + window.ToInt64() + " " + method + " \"" + prefix + "\"")
+            var start = new ProcessStartInfo(Application.ExecutablePath, "--one")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            start.EnvironmentVariables[RequestVariable] = Json.Serialize(new CaptureRequest
+            {
+                Window = window.ToInt64(),
+                Method = method,
+                Prefix = prefix
+            });
             using (var process = Process.Start(start))
             {
                 if (!process.WaitForExit(5000))

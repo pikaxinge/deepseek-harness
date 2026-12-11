@@ -100,6 +100,33 @@ const expectedNotice = enforcement === 'partial' ? `${PARTIAL_NOTICE}\n` : '';
   assert.equal(child125.stderr, expectedNotice);
 }
 
+// --- command lookup: bare names use only absolute PATH entries ---
+{
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nalr-command-test-'));
+  try {
+    fs.writeFileSync(path.join(work, 'show-args'), '#!/bin/sh\nprintf "%s\\n" "$1"\n', { mode: 0o755 });
+    const args = [...grantArgs({ readOnly: ['/'] }), '--'];
+    const relativePath = { cwd: work, env: { ...process.env, PATH: ':.' } };
+    const missing = run([...args, 'show-args'], relativePath);
+    assert.equal(missing.status, LAUNCHER_FAILURE_EXIT);
+    assert.match(missing.stderr, /landlock-run: exec failed: /);
+    assert.equal(missing.stdout, '');
+
+    const explicit = run([...args, './show-args', 'two words'], relativePath);
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.equal(explicit.stdout, 'two words\n');
+
+    const absolute = run([...args, 'show-args', 'two words'], {
+      cwd: work,
+      env: { ...process.env, PATH: `.:${work}` },
+    });
+    assert.equal(absolute.status, 0, absolute.stderr);
+    assert.equal(absolute.stdout, 'two words\n');
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 // --- world-proofs: denied writes stay off disk, grants land, inheritance crosses exec ---
 {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nalr-launcher-test-'));
